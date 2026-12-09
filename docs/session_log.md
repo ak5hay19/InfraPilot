@@ -229,3 +229,12 @@ Phase 1 is a learning phase. I'm building four small resources in ap-south-1 by 
 - Strict types: a bool expected needs an actual bool (1 ≠ True, 0 ≠ False); a number expected needs a non-bool int/float (`100 == 100.0` passes).
 - References follow one data-source level; locals/vars are not followed (known false fail, docs/eval_set.md section 3).
 - Tests: 77 new in `tests/test_eval_scoring.py`; total 189 = 186 non-aws + 3 aws.
+
+## 2026-12-09 — Step 3.4: eval harness
+- `infrapilot/evaluation/harness.py`: `run_eval(backend_name, prompts, results_root, allow_dirty, only, run_fn)` runs each prompt through `run_generate(..., do_plan=True)` in file order, retries `backend_error`/`internal_error` once and then excludes the row (a `run_fn` exception counts as `internal_error`). It appends one JSON line per prompt to `results.jsonl` (flushed per row) and writes `summary.json` at the end and on KeyboardInterrupt (`complete: false`, then re-raises). Fields are in the harness module and the tests. Extra keyword `prompts_path` (default `eval/prompts.yaml`) says which file `prompts_sha256` hashes.
+- `infrapilot/evaluation/summary.py`: `load_results`, `format_summary` (per-difficulty table, counts and percentages, categories, excluded count) and `compare` (two runs side by side with the per-difficulty mean, category agreement, the prompts whose category changed, and a WARNING if the prompt set or system prompt differ or either run is partial or incomplete).
+- CLI: `infrapilot eval --backend NAME [--allow-dirty] [--only E01,M03]` (exit 2 on refusal or bad input) and `infrapilot eval-summary DIR [DIR2]`. The empty-request check now applies to `generate` only.
+- Dirty check: `_git_dirty` runs `git status --porcelain -- . ":(exclude)eval/results"`, so pass 2 isn't refused after pass 1 writes results (decision 11). This also changes the `git_dirty` value recorded in every `meta.json`.
+- Results dir: `eval/results/<YYYYMMDD-HHMMSS>-<backend>-<short sha>[-dirty][-partial]`; `-partial` when `--only` is used. An existing dir is never overwritten (EvalRefused).
+- Not run for real: `infrapilot eval` calls the model and terraform, so the baseline passes are still to do.
+- Tests: 53 new in `tests/test_eval_harness.py` (fake `run_fn`, no terraform, no model, no AWS); the git-dirty test in `tests/test_pipeline.py` now checks the pathspec. Total 242 = 239 non-aws + 3 aws.

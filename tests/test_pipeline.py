@@ -151,7 +151,7 @@ def _fake_git_status(monkeypatch, *, stdout="", returncode=0, error: Exception |
 def test_git_dirty_true_when_status_has_output(monkeypatch):
     calls = _fake_git_status(monkeypatch, stdout="?? new_file.py\n")
     assert pipeline._git_dirty() is True
-    assert calls == [["git", "status", "--porcelain"]]
+    assert calls == [["git", "status", "--porcelain", "--", ".", ":(exclude)eval/results"]]
 
 
 def test_git_dirty_false_when_status_is_empty(monkeypatch):

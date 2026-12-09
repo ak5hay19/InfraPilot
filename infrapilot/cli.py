@@ -1,12 +1,16 @@
-"""Command line entry point: `infrapilot generate "<request>" --backend local`."""
+"""Command line entry point: `infrapilot generate|eval|eval-summary ...`."""
 
 from __future__ import annotations
 
 import argparse
 import sys
 import traceback
+from pathlib import Path
 
 from infrapilot.backends import get_backend
+from infrapilot.evaluation.harness import EvalRefused, run_eval
+from infrapilot.evaluation.prompts import load_prompts, validate_prompt_set
+from infrapilot.evaluation.summary import compare, format_summary
 from infrapilot.pipeline import RunResult, run_generate
 
 
@@ -27,6 +31,19 @@ def build_parser() -> argparse.ArgumentParser:
     gen.add_argument(
         "--no-plan", action="store_true", help="stop after validate; do not run terraform plan"
     )
+
+    ev = sub.add_parser("eval", help="run the eval prompt set through the pipeline (calls the model)")
+    ev.add_argument("--backend", required=True, help="backend name from config/backends.yaml")
+    ev.add_argument(
+        "--allow-dirty", action="store_true", help="run even if the git working tree is dirty"
+    )
+    ev.add_argument(
+        "--only", help="comma-separated prompt ids, e.g. E01,M03 (the results are marked partial)"
+    )
+
+    summ = sub.add_parser("eval-summary", help="print one results directory, or compare two")
+    summ.add_argument("dir", type=Path, help="a directory under eval/results/")
+    summ.add_argument("dir2", type=Path, nargs="?", help="a second directory to compare against")
     return parser
 
 
@@ -74,21 +91,18 @@ def print_result(result: RunResult, do_plan: bool) -> None:
             print(f"  - {address}: {', '.join(actions)}")
 
 
-def main(argv: list[str] | None = None) -> int:
-    for stream in (sys.stdout, sys.stderr):
-        # Terraform messages may hold characters the Windows console encoding lacks.
-        if hasattr(stream, "reconfigure"):
-            stream.reconfigure(errors="replace")
+def _stderr(message: str) -> None:
+    print(message, file=sys.stderr)
 
-    parser = build_parser()
-    args = parser.parse_args(argv)
+
+def _run_generate_command(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
     if not args.request.strip():
         parser.error("request must not be empty")
 
     try:
         backend = get_backend(args.backend)
     except (FileNotFoundError, ValueError) as exc:
-        print(f"error: {exc}", file=sys.stderr)
+        _stderr(f"error: {exc}")
         return 2
 
     do_plan = not args.no_plan
@@ -98,11 +112,66 @@ def main(argv: list[str] | None = None) -> int:
         # run_generate already wrote meta.json (category internal_error); the run
         # folder is named in the traceback notes.
         traceback.print_exc()
-        print("error: internal error (see traceback above)", file=sys.stderr)
+        _stderr("error: internal error (see traceback above)")
         return 2
 
     print_result(result, do_plan)
     return exit_code_for(result.category)
+
+
+def _run_eval_command(args: argparse.Namespace) -> int:
+    only = None
+    if args.only is not None:
+        only = {part.strip() for part in args.only.split(",") if part.strip()}
+    try:
+        prompts = load_prompts()
+        validate_prompt_set(prompts)
+        results_dir = run_eval(
+            args.backend, prompts, allow_dirty=args.allow_dirty, only=only
+        )
+    except (EvalRefused, ValueError, FileNotFoundError) as exc:
+        _stderr(f"error: {exc}")
+        return 2
+    except KeyboardInterrupt as exc:
+        _stderr("interrupted; a partial summary.json was written")
+        for note in getattr(exc, "__notes__", []):
+            _stderr(note)
+        return 130
+
+    print()
+    print(format_summary(results_dir))
+    return 0
+
+
+def _run_eval_summary_command(args: argparse.Namespace) -> int:
+    try:
+        if args.dir2 is None:
+            text = format_summary(args.dir)
+        else:
+            text = compare(args.dir, args.dir2)
+    except (FileNotFoundError, ValueError) as exc:
+        _stderr(f"error: {exc}")
+        return 2
+    except KeyError as exc:
+        _stderr(f"error: results are missing the field {exc} (not an eval results directory?)")
+        return 2
+    print(text)
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    for stream in (sys.stdout, sys.stderr):
+        # Terraform messages may hold characters the Windows console encoding lacks.
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(errors="replace")
+
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    if args.command == "eval":
+        return _run_eval_command(args)
+    if args.command == "eval-summary":
+        return _run_eval_summary_command(args)
+    return _run_generate_command(args, parser)
 
 
 if __name__ == "__main__":

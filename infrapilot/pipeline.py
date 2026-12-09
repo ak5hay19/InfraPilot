@@ -64,10 +64,14 @@ def _git_commit() -> str | None:
 
 
 def _git_dirty() -> bool | None:
-    """True if the working tree has uncommitted or untracked (non-ignored) changes."""
+    """True if the working tree has uncommitted or untracked (non-ignored) changes.
+
+    eval/results is excluded: result files don't change behaviour, and without the
+    exclusion a second eval pass would be refused after the first one wrote results.
+    """
     try:
         proc = subprocess.run(
-            ["git", "status", "--porcelain"],
+            ["git", "status", "--porcelain", "--", ".", ":(exclude)eval/results"],
             cwd=REPO_ROOT,
             capture_output=True,
             text=True,

@@ -53,6 +53,10 @@ almost always means it doesn't. Known gaps:
   `maxReceiveCount`, IAM actions and policy conditions are not checked statically. Those are
   behaviours for Phase 6, and IAM actions are partly Phase 4 (Checkov).
 - References through `locals` or variables are not followed, so they fail even when correct.
+- Resources inside modules are not followed (no config entry in root_module), same as
+  locals/vars; the model never writes modules.
+- An unreadable plan.json scores as an empty plan with a note; static_correct also requires
+  category ok, so it can't pass.
 - "At least one resource" means one correct subscription out of two still passes; the expected
   counts catch missing resources but not a miswired duplicate.
 - `rule.0` / `ttl.0` assume the first block is the right one.

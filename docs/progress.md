@@ -146,12 +146,12 @@ Status key: ⬜ Not started · 🟨 In progress · ✅ Done
 - [x] Check every prompt only uses allowlisted, cheap resources (enforced by the loader against config/allowlist.yaml)
 
 ### Build the harness
-- [ ] `infrapilot eval --backend local` (code in `infrapilot/evaluation/`)
-- [ ] Record per prompt: parse success, validate pass, plan pass, attempts, tokens in/out, latency, cost, failure category
-- [ ] Save results to `eval/results/` with date, git commit, backend and model name
-- [ ] Refuse a dirty tree unless --allow-dirty
-- [x] Compute static_correct per prompt (`infrapilot/evaluation/scoring.py`; not yet wired into the harness)
-- [ ] Summary script that prints pass rates per difficulty level
+- [x] `infrapilot eval --backend local` (code in `infrapilot/evaluation/`)
+- [x] Record per prompt: parse success, validate pass, plan pass, attempts, tokens in/out, latency, cost, failure category
+- [x] Save results to `eval/results/` with date, git commit, backend and model name
+- [x] Refuse a dirty tree unless --allow-dirty
+- [x] Compute static_correct per prompt (`infrapilot/evaluation/scoring.py`)
+- [x] Summary script that prints pass rates per difficulty level
 
 ### Run it
 - [ ] Run the full eval on the local model
