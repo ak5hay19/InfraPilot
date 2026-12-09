@@ -223,3 +223,9 @@ Phase 1 is a learning phase. I'm building four small resources in ap-south-1 by 
   - 16: the set is frozen once the baseline is recorded; changes go in as new ids or a `prompts_v2.yaml`, never edits.
 - `eval/results/` is excluded from the dirty check (to do in the harness step).
 - Loader: `infrapilot/evaluation/prompts.py` (frozen `PlanCheck` / `EvalPrompt`, `load_allowlist`, `load_prompts`, `validate_prompt_set`, `PromptSetError`). The real files load and pass the 10/12/8 set rules. No plan.json evaluation yet.
+
+## 2026-12-09 — Step 3.3: plan-check scoring
+- `infrapilot/evaluation/scoring.py`: `score_plan(prompt, plan)` counts managed resources against `expected_resources` and runs every `plan_check` (attrs, matches, references) over `plan.json`; `score_run_dir` reads `<run_dir>/plan.json`. Pure functions, never raise on malformed plans.
+- Strict types: a bool expected needs an actual bool (1 ≠ True, 0 ≠ False); a number expected needs a non-bool int/float (`100 == 100.0` passes).
+- References follow one data-source level; locals/vars are not followed (known false fail, docs/eval_set.md section 3).
+- Tests: 77 new in `tests/test_eval_scoring.py`; total 189 = 186 non-aws + 3 aws.

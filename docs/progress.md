@@ -150,7 +150,7 @@ Status key: ⬜ Not started · 🟨 In progress · ✅ Done
 - [ ] Record per prompt: parse success, validate pass, plan pass, attempts, tokens in/out, latency, cost, failure category
 - [ ] Save results to `eval/results/` with date, git commit, backend and model name
 - [ ] Refuse a dirty tree unless --allow-dirty
-- [ ] Compute static_correct per prompt
+- [x] Compute static_correct per prompt (`infrapilot/evaluation/scoring.py`; not yet wired into the harness)
 - [ ] Summary script that prints pass rates per difficulty level
 
 ### Run it
