@@ -31,6 +31,17 @@ def build_parser() -> argparse.ArgumentParser:
     gen.add_argument(
         "--no-plan", action="store_true", help="stop after validate; do not run terraform plan"
     )
+    gen.add_argument(
+        "--max-attempts",
+        type=int,
+        default=3,
+        help="total model attempts, including the first (default 3; 1 = no retry)",
+    )
+    gen.add_argument(
+        "--no-gates",
+        action="store_true",
+        help="skip the security scan, cost estimate and plan guard after a successful plan",
+    )
 
     ev = sub.add_parser("eval", help="run the eval prompt set through the pipeline (calls the model)")
     ev.add_argument("--backend", required=True, help="backend name from config/backends.yaml")
@@ -39,6 +50,12 @@ def build_parser() -> argparse.ArgumentParser:
     )
     ev.add_argument(
         "--only", help="comma-separated prompt ids, e.g. E01,M03 (the results are marked partial)"
+    )
+    ev.add_argument(
+        "--max-attempts",
+        type=int,
+        default=1,
+        help="total model attempts per prompt (default 1 = the Phase 3 behaviour; the results dir gets -a<N>)",
     )
 
     summ = sub.add_parser("eval-summary", help="print one results directory, or compare two")
@@ -91,6 +108,45 @@ def print_result(result: RunResult, do_plan: bool) -> None:
             print(f"  - {address}: {', '.join(actions)}")
 
 
+def print_summary(result: RunResult) -> None:
+    """The report path and a 5-line summary: attempts, scan, guard, cost, review."""
+    meta = result.meta
+    attempts = meta.get("attempts") or []
+    best_n = meta.get("best_attempt")
+    best = next((a for a in attempts if a["n"] == best_n), None)
+    report = result.run_dir / "report.md"
+    print(f"report:     {report if report.is_file() else 'not written'}")
+    print(f"attempts:   {len(attempts)} of {meta.get('max_attempts', 1)}"
+          + (f" (best: {best_n}; " + ", ".join(f"{a['n']}={a['category']}" for a in attempts) + ")" if attempts else ""))
+
+    scan = best.get("scan") if best else None
+    if scan is None:
+        print("scan:       not run")
+    elif scan["status"] != "ok":
+        print(f"scan:       {scan['status']}")
+    else:
+        print(f"scan:       {scan['blocking']} blocking, {scan['findings']} finding(s) in total")
+    guard = best.get("guard") if best else None
+    if guard is None:
+        print("guard:      not run")
+    else:
+        print("guard:      passed" if guard["ok"] else f"guard:      {guard['violations']} violation(s)")
+    cost = best.get("cost") if best else None
+    if cost is None:
+        print("cost:       not run")
+    elif cost["status"] == "ok":
+        print(f"cost:       ${cost['monthly_usd']:.2f} per month")
+    else:
+        print(f"cost:       {cost['status']}")
+    review = meta.get("review")
+    if review is None:
+        print("review:     not run")
+    elif review["status"] != "ok":
+        print("review:     failed (see report)")
+    else:
+        print(f"review:     {len(review['missing'])} missing, {len(review['extra'])} extra")
+
+
 def _stderr(message: str) -> None:
     print(message, file=sys.stderr)
 
@@ -98,6 +154,8 @@ def _stderr(message: str) -> None:
 def _run_generate_command(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
     if not args.request.strip():
         parser.error("request must not be empty")
+    if args.max_attempts < 1:
+        parser.error("--max-attempts must be at least 1")
 
     try:
         backend = get_backend(args.backend)
@@ -107,7 +165,14 @@ def _run_generate_command(args: argparse.Namespace, parser: argparse.ArgumentPar
 
     do_plan = not args.no_plan
     try:
-        result = run_generate(args.request, args.backend, do_plan=do_plan, backend=backend)
+        result = run_generate(
+            args.request,
+            args.backend,
+            do_plan=do_plan,
+            backend=backend,
+            max_attempts=args.max_attempts,
+            gates=not args.no_gates,
+        )
     except Exception:
         # run_generate already wrote meta.json (category internal_error); the run
         # folder is named in the traceback notes.
@@ -116,6 +181,7 @@ def _run_generate_command(args: argparse.Namespace, parser: argparse.ArgumentPar
         return 2
 
     print_result(result, do_plan)
+    print_summary(result)
     return exit_code_for(result.category)
 
 
@@ -127,7 +193,8 @@ def _run_eval_command(args: argparse.Namespace) -> int:
         prompts = load_prompts()
         validate_prompt_set(prompts)
         results_dir = run_eval(
-            args.backend, prompts, allow_dirty=args.allow_dirty, only=only
+            args.backend, prompts, allow_dirty=args.allow_dirty, only=only,
+            max_attempts=args.max_attempts,
         )
     except (EvalRefused, ValueError, FileNotFoundError) as exc:
         _stderr(f"error: {exc}")

@@ -71,9 +71,26 @@ def _table(header: list[str], rows: list[list[str]]) -> list[str]:
     ]
 
 
+_OPTIONAL_KEYS = ("first_plan_ok", "gates_ok")  # absent in results from before Phase 4
+
+
 def _totals(by_difficulty: dict[str, dict]) -> dict[str, int]:
     keys = ("n", "excluded", "parse_ok", "validate_ok", "plan_ok", "validate_clean", "static_correct")
-    return {k: sum(by_difficulty.get(d, {}).get(k, 0) for d in DIFFICULTIES) for k in keys}
+    totals = {k: sum(by_difficulty.get(d, {}).get(k, 0) for d in DIFFICULTIES) for k in keys}
+    present = [by_difficulty[d] for d in DIFFICULTIES if d in by_difficulty]
+    for k in _OPTIONAL_KEYS:
+        if present and all(k in c for c in present):
+            totals[k] = sum(c[k] for c in present)
+    return totals
+
+
+def _max_attempts(summary: dict) -> int:
+    return summary.get("max_attempts") or 1
+
+
+def _first_plan_ok(c: dict) -> int | None:
+    """Plan-valid on the first attempt. Old results had one attempt, so it equals plan_ok."""
+    return c.get("first_plan_ok", c["plan_ok"])
 
 
 def _levels(summary: dict) -> list[tuple[str, dict]]:
@@ -87,23 +104,33 @@ def format_summary(results_dir: Path | str) -> str:
     summary, _rows = load_results(results_dir)
     lines = [_header(summary), ""]
 
+    retries = _max_attempts(summary) > 1
+    has_gates = all("gates_ok" in c for _n, c in _levels(summary))
+    header = ["difficulty", "prompts", "excluded"]
+    if retries:
+        header.append("plan-valid (1st attempt)")
+    header.append("plan-valid (final)" if retries else "plan-valid")
+    header += ["static-correct", "validate-clean"]
+    if has_gates:
+        header.append("gates-passed")
     table_rows = []
     for name, c in _levels(summary):
         kept = c["n"] - c["excluded"]
-        table_rows.append(
-            [
-                name,
-                str(c["n"]),
-                str(c["excluded"]),
-                _rate(c["plan_ok"], kept),
-                _rate(c["static_correct"], kept),
-                _rate(c["validate_clean"], kept),
-            ]
-        )
-    lines += _table(
-        ["difficulty", "prompts", "excluded", "plan-valid", "static-correct", "validate-clean"],
-        table_rows,
-    )
+        row = [name, str(c["n"]), str(c["excluded"])]
+        if retries:
+            row.append(_rate(_first_plan_ok(c), kept))
+        row += [_rate(c["plan_ok"], kept), _rate(c["static_correct"], kept), _rate(c["validate_clean"], kept)]
+        if has_gates:
+            row.append(_rate(c["gates_ok"], kept))
+        table_rows.append(row)
+    lines += _table(header, table_rows)
+    if retries:
+        mean = summary.get("mean_attempts")
+        lines += [
+            "",
+            f"max attempts: {_max_attempts(summary)} | mean attempts used: "
+            + ("n/a" if mean is None else f"{mean:.2f}"),
+        ]
 
     categories = sorted(summary["categories"].items(), key=lambda kv: (-kv[1], kv[0]))
     lines += [
@@ -121,19 +148,33 @@ def _mean_text(rate_a: float | None, rate_b: float | None) -> str:
     return _pct_text((rate_a + rate_b) / 2)
 
 
+def _count(c: dict, key: str) -> int | None:
+    return _first_plan_ok(c) if key == "first_plan_ok" else c.get(key)
+
+
+def _rate_or_na(k: int | None, d: int) -> str:
+    return "n/a" if k is None else _rate(k, d)
+
+
 def _metric_block(title: str, key: str, levels_a, levels_b) -> list[str]:
     rows = []
     for (name, a), (_name, b) in zip(levels_a, levels_b):
         kept_a, kept_b = a["n"] - a["excluded"], b["n"] - b["excluded"]
+        ka, kb = _count(a, key), _count(b, key)
         rows.append(
             [
                 name,
-                _rate(a[key], kept_a),
-                _rate(b[key], kept_b),
-                _mean_text(_percent(a[key], kept_a), _percent(b[key], kept_b)),
+                _rate_or_na(ka, kept_a),
+                _rate_or_na(kb, kept_b),
+                "n/a" if ka is None or kb is None else _mean_text(_percent(ka, kept_a), _percent(kb, kept_b)),
             ]
         )
     return [title, *_table(["difficulty", "A", "B", "mean"], rows)]
+
+
+def _mean_attempts(summary: dict) -> str:
+    mean = summary.get("mean_attempts")
+    return "1.00" if mean is None and _max_attempts(summary) == 1 else ("n/a" if mean is None else f"{mean:.2f}")
 
 
 def _warnings(sum_a: dict, sum_b: dict) -> list[str]:
@@ -165,8 +206,21 @@ def compare(dir_a: Path | str, dir_b: Path | str) -> str:
         lines += ["", *warnings]
 
     levels_a, levels_b = _levels(sum_a), _levels(sum_b)
-    lines += ["", *_metric_block("plan-valid", "plan_ok", levels_a, levels_b)]
+    retries = _max_attempts(sum_a) > 1 or _max_attempts(sum_b) > 1
+    attempts_a, attempts_b = _max_attempts(sum_a), _max_attempts(sum_b)
+    if retries:
+        lines += [
+            "",
+            f"max attempts: A={attempts_a}, B={attempts_b} | mean attempts used: "
+            f"A={_mean_attempts(sum_a)}, B={_mean_attempts(sum_b)}",
+        ]
+        lines += ["", *_metric_block("plan-valid, first attempt", "first_plan_ok", levels_a, levels_b)]
+        lines += ["", *_metric_block("plan-valid, final", "plan_ok", levels_a, levels_b)]
+    else:
+        lines += ["", *_metric_block("plan-valid", "plan_ok", levels_a, levels_b)]
     lines += ["", *_metric_block("static-correct", "static_correct", levels_a, levels_b)]
+    if any("gates_ok" in c for _n, c in levels_a + levels_b):
+        lines += ["", *_metric_block("gates-passed", "gates_ok", levels_a, levels_b)]
 
     by_id_a = {r["prompt_id"]: r for r in rows_a}
     by_id_b = {r["prompt_id"]: r for r in rows_b}

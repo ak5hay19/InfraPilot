@@ -1,0 +1,27 @@
+{
+ "validate_diagnostics": [
+  {
+   "severity": "error",
+   "summary": "Invalid resource type",
+   "detail": "The provider hashicorp/aws does not support resource type \"aws_s3_bucket_object_owner\".",
+   "filename": "main.tf",
+   "line": 11
+  },
+  {
+   "severity": "warning",
+   "summary": "Argument is deprecated",
+   "detail": "acl is deprecated. Use the aws_s3_bucket_acl resource instead.",
+   "filename": "main.tf",
+   "line": 3
+  },
+  {
+   "severity": "error",
+   "summary": "Invalid resource type",
+   "detail": "The provider hashicorp/aws does not support resource type \"aws_s3_bucket_cors\".",
+   "filename": "main.tf",
+   "line": 16
+  }
+ ],
+ "category": "validate_error",
+ "category_detail": "terraform validate found 2 error(s): Invalid resource type"
+}

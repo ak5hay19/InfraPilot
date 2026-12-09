@@ -1,0 +1,101 @@
+{
+ "SchemaVersion": 2,
+ "Trivy": {
+  "Version": "0.69.3"
+ },
+ "ArtifactName": "tf",
+ "ArtifactType": "filesystem",
+ "Results": [
+  {
+   "Target": ".",
+   "Class": "config",
+   "Type": "terraformplan-snapshot",
+   "MisconfSummary": {
+    "Successes": 58,
+    "Failures": 0
+   }
+  },
+  {
+   "Target": "main.tf",
+   "Class": "config",
+   "Type": "terraformplan-snapshot",
+   "MisconfSummary": {
+    "Successes": 0,
+    "Failures": 3
+   },
+   "Misconfigurations": [
+    {
+     "Type": "Terraform Plan Snapshot Security Check",
+     "ID": "AWS-0089",
+     "Title": "S3 Bucket Logging",
+     "Message": "Bucket has logging disabled",
+     "Namespace": "builtin.aws.s3.aws0089",
+     "Query": "data.builtin.aws.s3.aws0089.deny",
+     "Resolution": "Add a logging block to the resource to enable access logging",
+     "Severity": "LOW",
+     "PrimaryURL": "https://avd.aquasec.com/misconfig/aws-0089",
+     "References": [
+      "https://docs.aws.amazon.com/AmazonS3/latest/userguide/ServerLogs.html",
+      "https://docs.aws.amazon.com/AmazonS3/latest/userguide/enable-server-access-logging.html",
+      "https://avd.aquasec.com/misconfig/aws-0089"
+     ],
+     "Status": "FAIL",
+     "CauseMetadata": {
+      "Resource": "aws_s3_bucket.main",
+      "Provider": "AWS",
+      "Service": "s3",
+      "StartLine": 1,
+      "EndLine": 4
+     }
+    },
+    {
+     "Type": "Terraform Plan Snapshot Security Check",
+     "ID": "AWS-0090",
+     "Title": "S3 Data should be versioned",
+     "Message": "Bucket does not have versioning enabled",
+     "Namespace": "builtin.aws.s3.aws0090",
+     "Query": "data.builtin.aws.s3.aws0090.deny",
+     "Resolution": "Enable versioning to protect against accidental/malicious removal or modification",
+     "Severity": "MEDIUM",
+     "PrimaryURL": "https://avd.aquasec.com/misconfig/aws-0090",
+     "References": [
+      "https://docs.aws.amazon.com/AmazonS3/latest/userguide/Versioning.html",
+      "https://aws.amazon.com/blogs/storage/reduce-storage-costs-with-fewer-noncurrent-versions-using-amazon-s3-lifecycle/",
+      "https://avd.aquasec.com/misconfig/aws-0090"
+     ],
+     "Status": "FAIL",
+     "CauseMetadata": {
+      "Resource": "aws_s3_bucket.main",
+      "Provider": "AWS",
+      "Service": "s3",
+      "StartLine": 1,
+      "EndLine": 4
+     }
+    },
+    {
+     "Type": "Terraform Plan Snapshot Security Check",
+     "ID": "AWS-0132",
+     "Title": "S3 encryption should use Customer Managed Keys",
+     "Message": "Bucket does not encrypt data with a customer managed key.",
+     "Namespace": "builtin.aws.s3.aws0132",
+     "Query": "data.builtin.aws.s3.aws0132.deny",
+     "Resolution": "Use SSE-KMS with a customer managed key (CMK)",
+     "Severity": "HIGH",
+     "PrimaryURL": "https://avd.aquasec.com/misconfig/aws-0132",
+     "References": [
+      "https://docs.aws.amazon.com/AmazonS3/latest/userguide/bucket-encryption.html",
+      "https://avd.aquasec.com/misconfig/aws-0132"
+     ],
+     "Status": "FAIL",
+     "CauseMetadata": {
+      "Resource": "aws_s3_bucket.main",
+      "Provider": "AWS",
+      "Service": "s3",
+      "StartLine": 1,
+      "EndLine": 4
+     }
+    }
+   ]
+  }
+ ]
+}

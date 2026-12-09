@@ -1,0 +1,6 @@
+# Plan guard settings (infrapilot/checks/guard.py). The allowlist is config/allowlist.yaml.
+region: ap-south-1          # the only region a resource may name, in `region` or inside any string
+mandatory_tags:             # must be in tags_all on every resource that has tags_all
+  project: infrapilot
+cost_cap_usd: 5.00          # estimated monthly cost above this blocks the run
+web_ports: [80, 443]        # the only ports open to 0.0.0.0/0 or ::/0

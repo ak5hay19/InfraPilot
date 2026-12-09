@@ -79,8 +79,9 @@ def check_early_failure(result, category, replied):
     assert meta == result.meta
     assert meta["category_detail"]
     assert (result.run_dir / "request.txt").read_text(encoding="utf-8") == "an SNS topic"
-    assert (result.run_dir / "messages.json").is_file()
+    assert (result.run_dir / "messages_1.json").is_file()
     assert (result.run_dir / "reply.md").is_file() == replied
+    assert (result.run_dir / "attempts" / "1" / "reply.md").is_file() == replied
     assert not (result.run_dir / "tf").exists()
     assert meta["steps"] == {}
     assert meta["validate_clean"] is False
@@ -130,7 +131,7 @@ def test_internal_error_writes_meta_and_reraises(tmp_path):
 def test_backend_is_called_with_built_messages(tmp_path):
     backend = FakeBackend(error=BackendError("down"))
     result = generate(tmp_path, backend)
-    messages = json.loads((result.run_dir / "messages.json").read_text(encoding="utf-8"))
+    messages = json.loads((result.run_dir / "messages_1.json").read_text(encoding="utf-8"))
     assert backend.calls == [messages]
     assert [m["role"] for m in messages] == ["system", "user"]
 
@@ -191,8 +192,9 @@ def test_valid_sns_reply_is_ok(tmp_path):
     assert meta["steps"]["validate"]["valid"] is True
     assert meta["files"] == ["main.tf", "outputs.tf"]
     assert (result.run_dir / "reply.md").read_text(encoding="utf-8") == VALID_REPLY
-    assert (result.run_dir / "tf" / "main.tf").is_file()
-    assert not (result.run_dir / "tf" / ".terraform").exists()
+    assert (result.run_dir / "main.tf").is_file()  # copy of the best attempt's file
+    assert (result.run_dir / "attempts" / "1" / "tf" / "main.tf").is_file()
+    assert not (result.run_dir / "attempts" / "1" / "tf" / ".terraform").exists()
 
 
 @pytest.mark.terraform
@@ -208,7 +210,7 @@ def test_bogus_argument_is_validate_error(tmp_path):
         d["severity"] == "error" and "bogus_arg" in (d["summary"] + d["detail"])
         for d in meta["validate_diagnostics"]
     )
-    assert not (result.run_dir / "tf" / ".terraform").exists()
+    assert not (result.run_dir / "attempts" / "1" / "tf" / ".terraform").exists()
 
 
 @pytest.mark.terraform
@@ -234,4 +236,4 @@ def test_valid_sns_reply_plans(tmp_path):
     assert meta["steps"]["plan"]["ok"] is True
     addresses = [change[0] for change in meta["steps"]["plan"]["resource_changes"]]
     assert "aws_sns_topic.main" in addresses
-    assert not (result.run_dir / "tf" / ".terraform").exists()
+    assert not (result.run_dir / "attempts" / "1" / "tf" / ".terraform").exists()

@@ -9,8 +9,8 @@ Tick boxes as you go (`- [ ]` → `- [x]`). Each phase ends with a **Done when**
 | 0 | Local tooling and AWS safety | ✅ Done | 2026-10-12 | 2026-10-12 |
 | 1 | Terraform fundamentals | ✅ Done | 2026-10-18 | 2026-11-11 |
 | 2 | Core generation loop (local model) | ✅ Done | 2026-11-11 | 2026-11-12 |
-| 3 | Evaluation set and local baseline | 🟨 In progress | 2026-11-12 | |
-| 4 | Static guardrails and retry loop | ⬜ Not started | | |
+| 3 | Evaluation set and local baseline | ✅ Done | 2026-11-12 | 2026-12-10 |
+| 4 | Static guardrails and retry loop | 🟨 In progress | 2026-12-10 | |
 | 5 | Switch to Bedrock and compare models | ⬜ Not started | | |
 | 6 | Deploy, verify, destroy | ⬜ Not started | | |
 | 7 | Cleanup safety net | ⬜ Not started | | |
@@ -154,49 +154,49 @@ Status key: ⬜ Not started · 🟨 In progress · ✅ Done
 - [x] Summary script that prints pass rates per difficulty level
 
 ### Run it
-- [ ] Run the full eval on the local model
-- [ ] Run it a second time to check results are stable (low temperature)
+- [x] Run the full eval on the local model
+- [x] Run it a second time to check results are stable (low temperature)
 
 ### Done when
-- [ ] Local baseline recorded (both passes): plan-valid easy __/10 · medium __/12 · hard __/8; static-correct easy __/10 · medium __/12 · hard __/8; category agreement __%
+- [x] Local baseline recorded (both passes): plan-valid easy 3/10, 3/10 · medium 3/12, 2/12 · hard 2/8, 3/8 (all 8/30 = 27% both); static-correct 3/30 = 10% both (easy 3/10, medium 0/12, hard 0/8); category agreement 26/30 (87%)
 
 ---
 
 ## Phase 4 — Static guardrails and retry loop (local model)
 
-- [ ] Design note in session_log.md
+- [x] Design note in session_log.md
 
 ### Security scan
-- [ ] Install Checkov (or Trivy)
-- [ ] Wrapper that runs it and parses findings
-- [ ] Decide which severities block a run
+- [x] Install Trivy (avoid 0.69.4-0.69.6, compromised in March 2026) — 0.69.3 installed
+- [x] Wrapper that runs it and parses findings (`infrapilot/checks/scan.py`)
+- [x] Decide which severities block a run (HIGH and CRITICAL, minus `ignore` in `config/scan_policy.yaml`; MEDIUM/LOW recorded). Ignore list is PROPOSED, pending your review
 
 ### Cost estimate
 - [ ] Install Infracost and get the free API key
-- [ ] Wrapper that runs it on the plan and returns monthly cost
+- [x] Wrapper that runs it on the plan and returns monthly cost (`infrapilot/checks/cost.py`; reports "skipped" until Infracost is installed and authenticated)
 
 ### Plan guard (you design the rules)
-- [ ] Write the resource-type allowlist
-- [ ] Parse `terraform show -json` output
-- [ ] Rule: reject non-allowlisted resource types
-- [ ] Rule: reject estimated cost above the cap ($___)
-- [ ] Rule: reject missing mandatory tags
-- [ ] Rule: reject public S3 buckets
-- [ ] Rule: reject `0.0.0.0/0` ingress on non-web ports
+- [x] Write the resource-type allowlist (done in Phase 3, `config/allowlist.yaml`)
+- [x] Parse `terraform show -json` output (`infrapilot/checks/guard.py`)
+- [x] Rule: reject non-allowlisted resource types
+- [x] Rule: reject estimated cost above the cap ($5) — enforced once Infracost gives an estimate
+- [x] Rule: reject missing mandatory tags
+- [x] Rule: reject public S3 buckets
+- [x] Rule: reject `0.0.0.0/0` ingress on non-web ports
 
 ### Retry loop
-- [ ] Design error trimming (what gets sent back, max length)
-- [ ] Feed request + previous code + trimmed errors back to the model
-- [ ] Stop after N attempts (N = ___); return best attempt + remaining errors
-- [ ] Treat parse failures as retryable
-- [ ] Log attempt count and which check failed each time
+- [x] Design error trimming (what gets sent back, max length): ≤ 8 problems, ≤ 2000 characters, detail ≤ 300
+- [x] Feed request + previous code + trimmed errors back to the model
+- [x] Stop after N attempts (N = 3); return best attempt + remaining errors
+- [x] Treat parse failures as retryable
+- [x] Log attempt count and which check failed each time
 
 ### Match review
-- [ ] Second model call comparing plan resources against the request
-- [ ] Flag missing or extra resources in the report
+- [x] Second model call comparing plan resources against the request
+- [x] Flag missing or extra resources in the report
 
 ### Report
-- [ ] Per-run report: files, security findings, cost estimate, match review, attempts
+- [x] Per-run report: files, security findings, cost estimate, match review, attempts (`report.md` + `report.json`)
 
 ### Done when
 - [ ] Eval re-run on local model with the retry loop
@@ -394,6 +394,7 @@ Fill in as you go so the final write-up is easy.
 | Date | Phase | Backend / model | What changed | Plan-valid | Deploy-verified | Notes |
 |---|---|---|---|---|---|---|
 | 2026-11-12 | 2 | local qwen3:8b Q4_K_M | exploration, pre-Step-3.0 prompt | 4/13 | – | 1/13 correct; n=1 each, not a baseline |
+| 2026-12-10 | 3 | local qwen3:8b Q4_K_M | baseline, 2 passes, commit 317cb46 | 8/30 (27%) both | – | static-correct 3/30 (10%); agreement 87%; 0 excluded |
 
 ## Spend log
 

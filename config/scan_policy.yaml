@@ -1,0 +1,10 @@
+# Trivy misconfiguration scan policy (infrapilot/checks/scan.py).
+# Findings at a blocking severity stop a run unless their ID is in `ignore`.
+# Everything else is recorded in the report without blocking.
+# Never ignore findings about public access, open ingress/egress or IAM wildcards.
+block_severities: [HIGH, CRITICAL]
+
+# PROPOSED - review
+ignore:
+  - id: AWS-0132
+    reason: "S3 default encryption must use a customer-managed KMS key; KMS is excluded on cost (plan section 8), so SSE-S3 is the design."

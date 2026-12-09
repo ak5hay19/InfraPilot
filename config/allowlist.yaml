@@ -1,6 +1,6 @@
-# Draft resource-type allowlist (Phase 3 draft; finalised in Phase 4).
-# Used now to check that every eval prompt stays inside cheap, fast resources.
-# Phase 4's plan guard will reject any managed resource whose type is not listed.
+# Resource-type allowlist. The eval-prompt loader checks every prompt against it, and the
+# Phase 4 plan guard (infrapilot/checks/guard.py, settings in config/guard.yaml) rejects any
+# managed resource whose type is not listed.
 # Rationale: docs/eval_set.md, section "Allowlist".
 
 resource_types:

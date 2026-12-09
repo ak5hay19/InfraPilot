@@ -20,12 +20,14 @@ ROW_FIELDS = {
     "retried", "excluded", "parse_ok", "validate_ok", "validate_clean", "plan_ok",
     "static_ok", "static_correct", "resources_ok", "failed_checks", "attempts",
     "tokens_in", "tokens_out", "latency_s", "cost_usd", "total_duration_s",
+    "first_category", "final_category", "blocked_by", "guard_ok", "scan_ok",
+    "cost_usd_month", "review_missing", "review_extra",
 }  # fmt: skip
 SUMMARY_FIELDS = {
     "started_at", "finished_at", "complete", "partial", "git_commit", "git_dirty",
     "prompts_sha256", "system_prompt_sha256s", "backend", "model", "backend_config",
     "n_prompts", "n_excluded", "categories", "by_difficulty", "median_latency_s",
-    "tokens_in_total", "tokens_out_total",
+    "tokens_in_total", "tokens_out_total", "max_attempts", "mean_attempts",
 }  # fmt: skip
 
 NAMED = PlanCheck(id="named", types=("aws_sns_topic",), attrs={"name": "good"}, matches={}, references=None)
@@ -77,9 +79,11 @@ class FakeRun:
         self.script = {pid: list(outcomes) for pid, outcomes in (script or {}).items()}
         self.system_sha = system_sha
         self.calls = []
+        self.max_attempts_seen = []
 
-    def __call__(self, request, backend_name, do_plan=True):
+    def __call__(self, request, backend_name, do_plan=True, max_attempts=1):
         self.calls.append((request, backend_name, do_plan))
+        self.max_attempts_seen.append(max_attempts)
         pid = request.removeprefix("request for ")
         queue = self.script.get(pid)
         outcome = queue.pop(0) if queue else ("ok", "good")
@@ -364,11 +368,11 @@ def test_summary_fields_and_counts(tmp_path, prompts_file, git):
     assert summary["tokens_in_total"] == 50 and summary["tokens_out_total"] == 100
     assert summary["by_difficulty"] == {
         "easy": {"n": 2, "excluded": 0, "parse_ok": 2, "validate_ok": 1, "plan_ok": 1,
-                 "validate_clean": 1, "static_correct": 1},
+                 "first_plan_ok": 1, "gates_ok": 1, "validate_clean": 1, "static_correct": 1},
         "medium": {"n": 2, "excluded": 1, "parse_ok": 1, "validate_ok": 1, "plan_ok": 1,
-                   "validate_clean": 1, "static_correct": 0},
+                   "first_plan_ok": 1, "gates_ok": 1, "validate_clean": 1, "static_correct": 0},
         "hard": {"n": 1, "excluded": 0, "parse_ok": 1, "validate_ok": 1, "plan_ok": 0,
-                 "validate_clean": 1, "static_correct": 0},
+                 "first_plan_ok": 0, "gates_ok": 0, "validate_clean": 1, "static_correct": 0},
     }  # fmt: skip
 
 
@@ -376,8 +380,8 @@ def test_system_prompt_shas_are_a_sorted_set(tmp_path, prompts_file, git):
     fake = FakeRun(tmp_path)
     original = fake.__call__
 
-    def alternating(request, backend_name, do_plan=True):
-        result = original(request, backend_name, do_plan)
+    def alternating(request, backend_name, do_plan=True, max_attempts=1):
+        result = original(request, backend_name, do_plan, max_attempts)
         fake.system_sha = "sys-2" if fake.system_sha == "sys-1" else "sys-1"
         return result
 
@@ -544,7 +548,7 @@ def test_cli_eval_passes_flags_and_prints_the_summary(two_runs, monkeypatch, cap
     monkeypatch.setattr(cli, "run_eval", fake_run_eval)
     code = cli.main(["eval", "--backend", "local", "--allow-dirty", "--only", " E01, M03 ,"])
     assert code == 0
-    assert seen == {"backend": "local", "n": 30, "allow_dirty": True, "only": {"E01", "M03"}}
+    assert seen == {"backend": "local", "n": 30, "allow_dirty": True, "only": {"E01", "M03"}, "max_attempts": 1}
     assert "plan-valid" in capsys.readouterr().out
 
 
@@ -552,7 +556,7 @@ def test_cli_eval_without_flags(two_runs, monkeypatch):
     seen = {}
     monkeypatch.setattr(cli, "run_eval", lambda b, p, **kw: seen.update(kw) or two_runs[0])
     assert cli.main(["eval", "--backend", "local"]) == 0
-    assert seen == {"allow_dirty": False, "only": None}
+    assert seen == {"allow_dirty": False, "only": None, "max_attempts": 1}
 
 
 def test_cli_eval_refuses_a_dirty_tree_with_exit_2(monkeypatch, capsys):
@@ -601,11 +605,195 @@ def test_generate_still_runs(tmp_path, monkeypatch, capsys):
     }  # fmt: skip
     calls = []
 
-    def fake_generate(request, backend_name, do_plan, backend):
-        calls.append((request, backend_name, do_plan))
+    def fake_generate(request, backend_name, do_plan, backend, max_attempts, gates):
+        calls.append((request, backend_name, do_plan, max_attempts, gates))
         return RunResult(run_dir=tmp_path, category="ok", meta=meta)
 
     monkeypatch.setattr(cli, "run_generate", fake_generate)
     assert cli.main(["generate", "an S3 bucket", "--backend", "local", "--no-plan"]) == 0
-    assert calls == [("an S3 bucket", "local", False)]
+    assert calls == [("an S3 bucket", "local", False, 3, True)]
     assert "category:   ok" in capsys.readouterr().out
+
+
+# ---- Phase 4: attempts, gates, first-attempt vs final ----------------------------
+
+
+def attempts_meta(categories, best, review=None, scan=None, guard=None, cost=None):
+    records = [
+        {"n": i, "category": c, "blocked_by": None if c == "ok" else c,
+         "scan": scan if i == best else None, "guard": guard if i == best else None,
+         "cost": cost if i == best else None}
+        for i, c in enumerate(categories, start=1)
+    ]  # fmt: skip
+    return {"attempt_count": len(categories), "best_attempt": best, "attempts": records, "review": review}
+
+
+class FakeRetryRun(FakeRun):
+    """Like FakeRun, but each outcome also carries extra meta (the attempts of the run)."""
+
+    def __init__(self, tmp_path, extra):
+        super().__init__(tmp_path)
+        self.extra = extra
+
+    def __call__(self, request, backend_name, do_plan=True, max_attempts=1):
+        result = super().__call__(request, backend_name, do_plan, max_attempts)
+        pid = request.removeprefix("request for ")
+        result.meta.update(self.extra.get(pid, {}))
+        return result
+
+
+def retry_eval(tmp_path, prompts_file, extra, max_attempts=3, script=None):
+    fake = FakeRetryRun(tmp_path / "rr", extra)
+    if script:
+        fake.script = {k: list(v) for k, v in script.items()}
+    out = run_eval("local", PROMPTS, results_root=tmp_path / "rr" / "out", run_fn=fake,
+                   prompts_path=prompts_file, max_attempts=max_attempts)
+    return out, fake
+
+
+def test_max_attempts_is_passed_to_run_fn_and_named_in_the_dir(tmp_path, prompts_file, git):
+    out, fake = retry_eval(tmp_path, prompts_file, {}, max_attempts=3)
+    assert set(fake.max_attempts_seen) == {3}
+    assert out.name.endswith("-abc1234-a3")
+    assert read_summary(out)["max_attempts"] == 3
+
+
+def test_default_max_attempts_is_one_and_the_dir_has_no_suffix(tmp_path, prompts_file, git):
+    out, fake = do_run(tmp_path, prompts_file)
+    assert set(fake.max_attempts_seen) == {1}
+    assert not re.search(r"-a\d+$", out.name)
+    assert read_summary(out)["max_attempts"] == 1
+
+
+def test_suffix_comes_after_partial_marker(tmp_path, prompts_file, git):
+    fake = FakeRun(tmp_path / "x")
+    out = run_eval("local", PROMPTS, results_root=tmp_path / "x" / "o", run_fn=fake, prompts_path=prompts_file,
+                   only={"E01"}, max_attempts=2)
+    assert out.name.endswith("-partial-a2")
+
+
+def test_max_attempts_below_one_is_refused(tmp_path, prompts_file, git):
+    with pytest.raises(ValueError):
+        retry_eval(tmp_path, prompts_file, {}, max_attempts=0)
+
+
+def test_row_records_attempts_first_and_final_category_and_blocked_by(tmp_path, prompts_file, git):
+    extra = {
+        "E01": attempts_meta(["validate_error", "guard_blocked", "ok"], best=3,
+                             guard={"ok": True, "violations": 0, "notes": 1},
+                             scan={"status": "ok", "findings": 2, "blocking": 0},
+                             cost={"status": "ok", "monthly_usd": 1.25},
+                             review={"status": "ok", "missing": ["a DLQ"], "extra": ["aws_x.y"]}),
+        "E02": attempts_meta(["plan_error"], best=1),
+    }
+    out, _ = retry_eval(tmp_path, prompts_file, extra, script={"E02": ["plan_error"]})
+    rows = by_id(out)
+    e01 = rows["E01"]
+    assert e01["attempts"] == 3 and e01["first_category"] == "validate_error"
+    assert e01["final_category"] == e01["category"] == "ok"
+    assert e01["blocked_by"] == ["validate_error", "guard_blocked", None]
+    assert (e01["guard_ok"], e01["scan_ok"], e01["cost_usd_month"]) == (True, True, 1.25)
+    assert (e01["review_missing"], e01["review_extra"]) == (["a DLQ"], ["aws_x.y"])
+    e02 = rows["E02"]
+    assert e02["attempts"] == 1 and e02["first_category"] == "plan_error"
+    assert (e02["guard_ok"], e02["scan_ok"], e02["cost_usd_month"], e02["review_missing"]) == (None, None, None, None)
+    m01 = rows["M01"]  # no attempts info in meta: single attempt, first == final
+    assert m01["attempts"] == 1 and m01["first_category"] == "ok" and m01["blocked_by"] == []
+
+
+def test_blocked_scan_and_failed_review_fields(tmp_path, prompts_file, git):
+    extra = {"E01": attempts_meta(["scan_blocked"], best=1,
+                                   scan={"status": "ok", "findings": 3, "blocking": 2},
+                                   guard={"ok": False, "violations": 1, "notes": 0},
+                                   cost={"status": "skipped", "monthly_usd": None},
+                                   review={"status": "error", "review_error": "bad"})}
+    out, _ = retry_eval(tmp_path, prompts_file, extra, script={"E01": [("scan_blocked", "good")]})
+    row = by_id(out)["E01"]
+    assert (row["scan_ok"], row["guard_ok"], row["cost_usd_month"]) == (False, False, None)
+    assert row["review_missing"] is None
+    # a guard/scan-blocked run still has a valid plan, and is still scored on it
+    assert row["plan_ok"] is True and row["parse_ok"] and row["validate_ok"] and row["static_correct"] is True
+
+
+def test_summary_first_final_and_gates_by_difficulty(tmp_path, prompts_file, git):
+    extra = {
+        "E01": attempts_meta(["validate_error", "ok"], best=2),
+        "E02": attempts_meta(["ok"], best=1),
+        "M01": attempts_meta(["plan_error", "guard_blocked", "guard_blocked"], best=3),
+    }
+    script = {"E01": [("ok", "good")], "M01": [("guard_blocked", "good")]}
+    out, _ = retry_eval(tmp_path, prompts_file, extra, script=script)
+    summary = read_summary(out)
+    easy, medium = summary["by_difficulty"]["easy"], summary["by_difficulty"]["medium"]
+    assert (easy["first_plan_ok"], easy["plan_ok"], easy["gates_ok"]) == (1, 2, 2)
+    assert (medium["first_plan_ok"], medium["plan_ok"], medium["gates_ok"]) == (1, 2, 1)  # M01: plan_error first, then plan-valid but blocked; M02 is ok
+    assert summary["max_attempts"] == 3
+    assert summary["mean_attempts"] == round((2 + 1 + 3 + 1 + 1) / 5, 3)
+
+
+def test_format_summary_shows_first_attempt_and_final_with_retries(tmp_path, prompts_file, git):
+    extra = {"E01": attempts_meta(["validate_error", "ok"], best=2)}
+    out, _ = retry_eval(tmp_path, prompts_file, extra)
+    text = format_summary(out)
+    assert "plan-valid (1st attempt)" in text and "plan-valid (final)" in text
+    assert "gates-passed" in text and "max attempts: 3" in text and "mean attempts used:" in text
+
+
+def test_format_summary_single_attempt_has_no_first_attempt_column(tmp_path, prompts_file, git):
+    out, _ = do_run(tmp_path, prompts_file)
+    text = format_summary(out)
+    assert "1st attempt" not in text and "plan-valid " in text
+
+
+def write_old_results(root, name="old"):
+    """A results dir in the Phase 3 format: no attempts fields, no max_attempts."""
+    d = root / name
+    d.mkdir(parents=True)
+    levels = {
+        "easy": {"n": 10, "excluded": 0, "parse_ok": 10, "validate_ok": 4, "plan_ok": 3, "validate_clean": 1, "static_correct": 3},
+        "medium": {"n": 12, "excluded": 0, "parse_ok": 12, "validate_ok": 3, "plan_ok": 3, "validate_clean": 3, "static_correct": 0},
+        "hard": {"n": 8, "excluded": 0, "parse_ok": 8, "validate_ok": 2, "plan_ok": 2, "validate_clean": 2, "static_correct": 0},
+    }  # fmt: skip
+    summary = {
+        "started_at": "x", "finished_at": "y", "complete": True, "partial": False, "git_commit": "317cb46",
+        "git_dirty": False, "prompts_sha256": "p", "system_prompt_sha256s": ["s"], "backend": "local",
+        "model": "qwen3:8b", "backend_config": {}, "n_prompts": 30, "n_excluded": 0,
+        "categories": {"ok": 8}, "by_difficulty": levels, "median_latency_s": 1.0,
+        "tokens_in_total": 1, "tokens_out_total": 2,
+    }  # fmt: skip
+    (d / "summary.json").write_text(json.dumps(summary), encoding="utf-8")
+    (d / "results.jsonl").write_text(
+        json.dumps({"prompt_id": "E01", "category": "ok", "excluded": False}) + "\n", encoding="utf-8"
+    )
+    return d
+
+
+def test_old_results_dir_loads_and_formats(tmp_path):
+    old = write_old_results(tmp_path)
+    text = format_summary(old)
+    assert "3/10 (30%)" in text and "gates-passed" not in text and "1st attempt" not in text
+    summary, rows = load_results(old)
+    assert "max_attempts" not in summary and rows[0]["prompt_id"] == "E01"
+
+
+def test_compare_old_with_new_shows_both_and_na(tmp_path, prompts_file, git):
+    old = write_old_results(tmp_path)
+    extra = {"E01": attempts_meta(["validate_error", "ok"], best=2)}
+    new, _ = retry_eval(tmp_path, prompts_file, extra)
+    text = compare(old, new)
+    assert "plan-valid, first attempt" in text and "plan-valid, final" in text
+    assert "gates-passed" in text and "n/a" in text
+    assert "max attempts: A=1, B=3" in text
+
+
+def test_compare_two_old_results_keeps_the_old_layout(tmp_path):
+    a, b = write_old_results(tmp_path, "a"), write_old_results(tmp_path, "b")
+    text = compare(a, b)
+    assert "plan-valid\n" in text and "first attempt" not in text and "gates-passed" not in text
+
+
+def test_cli_eval_max_attempts_flag(monkeypatch, two_runs):
+    seen = {}
+    monkeypatch.setattr(cli, "run_eval", lambda b, p, **kw: seen.update(kw) or two_runs[0])
+    assert cli.main(["eval", "--backend", "local", "--max-attempts", "3"]) == 0
+    assert seen["max_attempts"] == 3

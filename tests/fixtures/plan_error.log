@@ -1,0 +1,27 @@
+command: C:\terraForm\terraform.EXE plan -input=false -no-color -out=plan.tfplan
+exit code: 1
+duration: 3.38s
+
+--- stdout ---
+
+Planning failed. Terraform encountered an error while generating this plan.
+
+
+Warning: Argument is deprecated
+
+  with aws_dynamodb_table.main,
+  on main.tf line 1, in resource "aws_dynamodb_table" "main":
+   1: resource "aws_dynamodb_table" "main" {
+
+hash_key is deprecated. Use key_schema instead.
+
+
+--- stderr ---
+
+Error: all indexes must match a defined attribute. Unmatched indexes: ["email" "pk" "sk"]
+
+  with aws_dynamodb_table.main,
+  on main.tf line 1, in resource "aws_dynamodb_table" "main":
+   1: resource "aws_dynamodb_table" "main" {
+
+
