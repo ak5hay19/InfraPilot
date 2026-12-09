@@ -238,3 +238,20 @@ Phase 1 is a learning phase. I'm building four small resources in ap-south-1 by 
 - Results dir: `eval/results/<YYYYMMDD-HHMMSS>-<backend>-<short sha>[-dirty][-partial]`; `-partial` when `--only` is used. An existing dir is never overwritten (EvalRefused).
 - Not run for real: `infrapilot eval` calls the model and terraform, so the baseline passes are still to do.
 - Tests: 53 new in `tests/test_eval_harness.py` (fake `run_fn`, no terraform, no model, no AWS); the git-dirty test in `tests/test_pipeline.py` now checks the pathspec. Total 242 = 239 non-aws + 3 aws.
+
+## 2026-12-10 — Phase 3 closed: local baseline
+
+- Two full passes on a clean tree at 317cb46, qwen3:8b Q4_K_M, temp 0.1, no seed:
+  eval/results/20261210-002731-local-317cb46 and 20261210-004008-local-317cb46.
+- Plan-valid: easy 3/10 · 3/10, medium 3/12 · 2/12, hard 2/8 · 3/8; all 8/30 (27%) in both.
+- Static-correct: 3/30 (10%) in both (E02, E06, E10); medium and hard 0.
+- Category agreement 26/30 (87%); changed: M03, M09, H03, H08. 0 excluded. H08 truncated once at num_predict 3000.
+- Checked for pipeline bugs before recording; none found. All "Invalid resource type" errors were invented
+  types (aws_s3_bucket_cors, aws_events_rule, aws_cloudwatch_metric_filter, ...). Top errors: invented
+  arguments/blocks (visibility_timeout, encryption, key_schema) and an undeclared data.aws_region (7x).
+  Plan-valid but wrong: M07 alarm with no namespace/dimensions; H03 endpoint hardcodes us-west-2 and has
+  no route tables, and the route tables have no routes; H04 routes use gateway_id, not the peering
+  connection; M03 queue policy never names the bucket.
+- For Phase 4: most errors name one wrong type/argument, so the retry loop has clear feedback to use.
+  The plan guard must catch a hardcoded region inside values like service_name, not only the region argument.
+- Smoke run: the first 2-prompt run hit backend_error twice (Ollama not started yet); its folder was deleted.

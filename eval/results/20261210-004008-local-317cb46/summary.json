@@ -1,0 +1,64 @@
+{
+  "started_at": "2026-12-10T00:40:08",
+  "finished_at": "2026-12-10T00:51:13",
+  "complete": true,
+  "partial": false,
+  "git_commit": "317cb46",
+  "git_dirty": false,
+  "prompts_sha256": "9f9a2e8c5ac5140b6784e5e15a848761a2cf8dc896cd0c25f38b20226260e5bb",
+  "system_prompt_sha256s": [
+    "ac1e8db297de2569b90d25b14c634c6dfbf407a443999bbdd24251d4f8be7578"
+  ],
+  "backend": "local",
+  "model": "qwen3:8b",
+  "backend_config": {
+    "type": "ollama",
+    "base_url": "http://localhost:11434",
+    "model": "qwen3:8b",
+    "quantization": "Q4_K_M",
+    "num_ctx": 8192,
+    "num_predict": 3000,
+    "temperature": 0.1,
+    "think": false,
+    "timeout_s": 300
+  },
+  "n_prompts": 30,
+  "n_excluded": 0,
+  "categories": {
+    "validate_error": 20,
+    "ok": 8,
+    "plan_error": 2
+  },
+  "by_difficulty": {
+    "easy": {
+      "n": 10,
+      "excluded": 0,
+      "parse_ok": 10,
+      "validate_ok": 4,
+      "plan_ok": 3,
+      "validate_clean": 1,
+      "static_correct": 3
+    },
+    "medium": {
+      "n": 12,
+      "excluded": 0,
+      "parse_ok": 12,
+      "validate_ok": 3,
+      "plan_ok": 2,
+      "validate_clean": 3,
+      "static_correct": 0
+    },
+    "hard": {
+      "n": 8,
+      "excluded": 0,
+      "parse_ok": 8,
+      "validate_ok": 3,
+      "plan_ok": 3,
+      "validate_clean": 3,
+      "static_correct": 0
+    }
+  },
+  "median_latency_s": 13.397,
+  "tokens_in_total": 30786,
+  "tokens_out_total": 13914
+}
